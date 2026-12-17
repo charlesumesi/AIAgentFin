@@ -18,7 +18,7 @@ def get_openai_api_key() -> str:
     """
     try:
         import streamlit as st
-        key = st.secrets["OPENAI_API_KEY"]
+        key = st.secrets["OPENAI_API_KEY"] # Note that this has been deliberately corrupted
         if key:
             return key
     except Exception:
