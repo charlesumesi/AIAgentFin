@@ -1,0 +1,7 @@
+streamlit
+phidata
+openai
+yfinance
+googlesearch-python
+pycountry
+python-dotenv
