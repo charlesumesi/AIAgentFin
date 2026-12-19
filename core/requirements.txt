@@ -5,3 +5,4 @@ yfinance
 googlesearch-python
 pycountry
 python-dotenv
+langfuse
