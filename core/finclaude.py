@@ -4,6 +4,13 @@ import os
 from datetime import date, timedelta
 from typing import Iterator
 
+from langfuse import propagate_attributes
+
+from tracing.langfuse_setup import get_langfuse_client, score_response, flush
+
+# Must run before any OpenAI client is used: enables automatic tracing of all model calls
+langfuse = get_langfuse_client()
+
 from phi.agent import Agent, RunResponse
 from phi.model.openai import OpenAIChat
 from phi.tools.yfinance import YFinanceTools
@@ -18,7 +25,7 @@ def get_openai_api_key() -> str:
     """
     try:
         import streamlit as st
-        key = st.secrets["OPENAI_API_KEY"] # Note that this has been deliberately corrupted
+        key = st.secrets["OPENAI_API_KEY"]
         if key:
             return key
     except Exception:
@@ -132,14 +139,38 @@ def build_prompt(ticker: str) -> str:
     )
 
 
-def stream_analysis(team: Agent, ticker: str) -> Iterator[str]:
+def stream_analysis(team: Agent, ticker: str, session_id: str | None = None) -> Iterator[str]:
     """Web-friendly replacement for team.print_response(PROMPT, stream=True).
 
     Yields the answer as text chunks, for the Streamlit UI to render.
+    The whole run is recorded as one Langfuse trace, with every model call
+    (team leader and member agents) nested beneath it.
     """
-    for chunk in team.run(build_prompt(ticker), stream=True):
-        if isinstance(chunk, RunResponse) and isinstance(chunk.content, str):
-            yield chunk.content
+    prompt = build_prompt(ticker)
+    answer = ""
+    try:
+        with propagate_attributes(
+            session_id=session_id,
+            trace_name="stock-analysis",
+            tags=[ticker],
+            metadata={"ticker": ticker},
+        ):
+            with langfuse.start_as_current_observation(
+                name="investment-team", as_type="agent", input=prompt
+            ) as observation:
+                try:
+                    for chunk in team.run(prompt, stream=True):
+                        if isinstance(chunk, RunResponse) and isinstance(chunk.content, str):
+                            answer += chunk.content
+                            yield chunk.content
+                    observation.update(output=answer)
+                except Exception as e:
+                    observation.update(output=answer, level="ERROR", status_message=str(e))
+                    raise
+                finally:
+                    score_response(observation.trace_id, answer)
+    finally:
+        flush()  # after the span has closed, so the finished trace is sent
 
 
 # Local test without Streamlit:  python finclaude.py NVDA
@@ -149,3 +180,4 @@ if __name__ == "__main__":
     for piece in stream_analysis(build_team(), symbol):
         print(piece, end="", flush=True)
     print()
+    flush()  # a short script run must send its traces before exiting
