@@ -82,7 +82,10 @@ if prompt:
             answer = ""
 
             try:
-                for piece in fin.stream_analysis(st.session_state.team, ticker):
+                for piece in fin.stream_analysis(
+                    st.session_state.team, ticker,
+                    session_id=st.session_state.runtime_session_id,
+                ):
                     answer += piece
                     output.markdown(to_markdown(answer) + " ▌")
                 if not answer.strip():
